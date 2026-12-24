@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.1
+
+- The camera stays visible while a document is being scanned. It was covered
+  after the first picture, so people moved the phone away and screening was
+  inconclusive.
+- Shorter guidance, and "Done" once the phone can be moved.
+
 ## 1.3.0
 
 - Guided liveness: frames are sent upright and unmirrored, recorded across the

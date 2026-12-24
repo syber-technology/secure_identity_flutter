@@ -367,6 +367,9 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
   int lastLivenessFrameSampleMs = 0;
   String? documentCaptureInstruction;
 
+  /// True once every document picture is taken and the phone may be moved.
+  bool documentScanDone = false;
+
   LivenessTracker liveness = const LivenessTracker();
   String _livenessManualMessage = '';
   int stableSelfieLightingFrames = 0;
@@ -1247,7 +1250,10 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
       final wasAutoCaptured = autoCapturing;
       final activeCamera = camera!;
       if (mounted) {
-        setState(() => capturingPhoto = true);
+        setState(() {
+          documentScanDone = false;
+          capturingPhoto = true;
+        });
         await WidgetsBinding.instance.endOfFrame;
       }
       if (!mounted || generation != cameraGeneration || camera != activeCamera) return;
@@ -1278,19 +1284,11 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
       if (captureKind.isDocument) {
         // Three source-bound views per document surface (each ID side too).
         final views = <Uint8List>[bytes];
-        final instructions = captureKind == CaptureKind.passport
-            ? [
-                t('Keep all edges and some surroundings visible. Tilt the original passport upward slightly.',
-                    'أبقِ جميع الحواف وبعض المحيط ظاهرًا. أمل جواز السفر الأصلي إلى أعلى قليلًا.'),
-                t('Now tilt the passport downward slightly, keeping all edges visible.',
-                    'الآن أمل جواز السفر إلى أسفل قليلًا مع إظهار جميع الحواف.'),
-              ]
-            : [
-                t('Keep all edges and some surroundings visible. Tilt the original ${_docNoun(captureKind)} upward slightly.',
-                    'أبقِ جميع الحواف وبعض المحيط ظاهرًا. أمل ${_docNoun(captureKind)} الأصلية إلى أعلى قليلًا.'),
-                t('Now tilt ${_docNoun(captureKind)} downward slightly, keeping all edges visible.',
-                    'الآن أمل ${_docNoun(captureKind)} إلى أسفل قليلًا مع إظهار جميع الحواف.'),
-              ];
+        final instructions = [
+          t('Hold steady and tilt ${_docNoun(captureKind)} slightly up',
+              'اثبت وأمل ${_docNoun(captureKind)} إلى أعلى قليلًا'),
+          t('Now tilt it slightly down', 'الآن أمِل إلى أسفل قليلًا'),
+        ];
         for (final instruction in instructions) {
           if (!mounted) return;
           setState(() => documentCaptureInstruction = instruction);
@@ -1313,6 +1311,9 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
                   'صور الوثيقة كبيرة جدًا. أعد الالتقاط بإضاءة متوازنة مع إظهار جميع الحواف وبعض المحيط.'));
         }
         documentFrames = views;
+        // Cover the camera only now, so the applicant keeps the document in
+        // view for every picture.
+        if (mounted) setState(() => documentScanDone = true);
       }
       documentCaptureInstruction = null;
       await activeCamera.dispose();
@@ -1879,7 +1880,12 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
             ? documentFrameForSize(constraints.biggest, kind!)
             : faceFrameForSize(constraints.biggest);
         final previewSize = camera!.value.previewSize;
-        final message = passportCapture ? passportMessage : _livenessMessage();
+        final scanning = passportCapture && capturingPhoto;
+        final message = scanning
+            ? documentCaptureInstruction ?? t('Hold steady', 'اثبت')
+            : passportCapture
+                ? passportMessage
+                : _livenessMessage();
         return Stack(
           children: [
             Positioned.fill(
@@ -1943,8 +1949,9 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
                         children: [
                           VeyraDocumentStatusChips(
                             theme: theme,
-                            inFrame: captureAccepted || passportContentReady,
-                            noGlare: captureAccepted ||
+                            inFrame: scanning || captureAccepted || passportContentReady,
+                            noGlare: scanning ||
+                                captureAccepted ||
                                 passportFrameQualityGood ||
                                 (lastDocumentQualityIssue != null &&
                                     lastDocumentQualityIssue !=
@@ -1953,7 +1960,8 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
                                         DocumentQualityIssue.dark &&
                                     lastDocumentQualityIssue !=
                                         DocumentQualityIssue.unavailable),
-                            sharp: captureAccepted ||
+                            sharp: scanning ||
+                                captureAccepted ||
                                 (passportFrameQualityGood &&
                                     lastDocumentQualityIssue !=
                                         DocumentQualityIssue.focus &&
@@ -1980,7 +1988,7 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
                       ),
               ),
             ),
-            if (manualCaptureAvailable)
+            if (manualCaptureAvailable && !capturingPhoto)
               Positioned(
                 bottom: 32,
                 left: 24,
@@ -2006,7 +2014,7 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
                   ],
                 ),
               ),
-            if (capturingPhoto)
+            if (capturingPhoto && (!kind!.isDocument || documentScanDone))
               Positioned.fill(
                 child: ColoredBox(
                   color: theme.background,
@@ -2019,8 +2027,10 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
                           VeyraProgressRing(theme: theme, size: 88),
                           const SizedBox(height: 24),
                           Text(
-                            documentCaptureInstruction ??
-                                t('Capturing a clear photo\u2026',
+                            documentScanDone
+                                ? t('Done. You can move your phone.',
+                                    'تم. يمكنك تحريك هاتفك.')
+                                : t('Capturing a clear photo\u2026',
                                     'جارٍ التقاط صورة واضحة\u2026'),
                             style: theme.label.copyWith(
                                 color: theme.foreground,

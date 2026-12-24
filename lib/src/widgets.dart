@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'controller.dart';
 import 'jpeg_encoder.dart';
+import 'liveness_frames.dart';
 import 'models.dart';
 import 'native_vision.dart';
 import 'passport_capture_engine.dart';
@@ -361,7 +362,8 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
   String previewContentType = 'image/jpeg';
   List<Uint8List> documentFrames = [];
   LivenessChallenge? activeLivenessChallenge;
-  List<Uint8List> livenessFrames = [];
+  final LivenessFrameBuffer<Future<Uint8List?>> livenessFrames =
+      LivenessFrameBuffer();
   int lastLivenessFrameSampleMs = 0;
   String? documentCaptureInstruction;
 
@@ -473,6 +475,8 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
         return t('Blink once', 'ارمش مرة واحدة');
       case 'open':
         return t('Open your eyes', 'افتح عينيك');
+      case 'center':
+        return t('Look straight at the camera', 'انظر مباشرة إلى الكاميرا');
       default:
         return '';
     }
@@ -957,7 +961,7 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
   Future<void> _startGuidedLiveness() async {
     faceDetector = NativeFaceDetector();
     activeLivenessChallenge = null;
-    livenessFrames = [];
+    livenessFrames.clear();
     lastLivenessFrameSampleMs = 0;
     try {
       activeLivenessChallenge =
@@ -979,7 +983,7 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
 
     livenessTimer?.cancel();
     livenessTimer = Timer(
-      const Duration(seconds: 30),
+      const Duration(seconds: 45),
       () => unawaited(_enableManualSelfieCapture(t(
         'Guided liveness is unavailable. Capture your selfie manually.',
         'التحقق الحيوي الموجّه غير متاح. التقط صورتك الشخصية يدوياً.',
@@ -988,87 +992,49 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
     await camera!.startImageStream(_processLivenessFrame);
   }
 
-  Future<Uint8List?> _encodeLivenessFrame(CameraImage image) async {
-    try {
-      final srcW = image.width;
-      final srcH = image.height;
-      if (srcW < 32 || srcH < 32 || image.planes.isEmpty) return null;
-      const targetMaxW = 240;
-      final step = math.max(1, srcW ~/ targetMaxW);
-      final outW = srcW ~/ step;
-      final outH = srcH ~/ step;
-      if (outW < 16 || outH < 16) return null;
-      final rgb = Uint8List(outW * outH * 3);
-
-      if (image.planes.length == 1) {
-        // iOS BGRA8888
-        final plane = image.planes[0];
-        final bytes = plane.bytes;
-        final rowStride = plane.bytesPerRow;
-        var out = 0;
-        for (var y = 0; y < outH; y++) {
-          final sy = y * step;
-          final rowOffset = sy * rowStride;
-          for (var x = 0; x < outW; x++) {
-            final idx = rowOffset + (x * step) * 4;
-            if (idx + 3 >= bytes.length) return null;
-            rgb[out++] = bytes[idx + 2]; // R
-            rgb[out++] = bytes[idx + 1]; // G
-            rgb[out++] = bytes[idx]; // B
-          }
-        }
-      } else if (image.planes.length >= 3) {
-        // Android YUV420
-        final yPlane = image.planes[0];
-        final uPlane = image.planes[1];
-        final vPlane = image.planes[2];
-        final yBytes = yPlane.bytes;
-        final uBytes = uPlane.bytes;
-        final vBytes = vPlane.bytes;
-        final uPixelStride = uPlane.bytesPerPixel ?? 1;
-        final vPixelStride = vPlane.bytesPerPixel ?? 1;
-        var out = 0;
-        for (var y = 0; y < outH; y++) {
-          final sy = y * step;
-          final uvRow = (sy >> 1);
-          for (var x = 0; x < outW; x++) {
-            final sx = x * step;
-            final yIdx = sy * yPlane.bytesPerRow + sx;
-            final uvCol = (sx >> 1);
-            final uIdx = uvRow * uPlane.bytesPerRow + uvCol * uPixelStride;
-            final vIdx = uvRow * vPlane.bytesPerRow + uvCol * vPixelStride;
-            if (yIdx >= yBytes.length ||
-                uIdx >= uBytes.length ||
-                vIdx >= vBytes.length) return null;
-            final yp = yBytes[yIdx];
-            final up = uBytes[uIdx] - 128;
-            final vp = vBytes[vIdx] - 128;
-            rgb[out++] = (yp + (1.402 * vp)).round().clamp(0, 255);
-            rgb[out++] =
-                (yp - (0.344136 * up) - (0.714136 * vp)).round().clamp(0, 255);
-            rgb[out++] = (yp + (1.772 * up)).round().clamp(0, 255);
-          }
-        }
-      } else {
-        return null;
-      }
-
-      return await Isolate.run(
-        () => BaselineJpegEncoder.encodeRgb(
-          rgb,
-          width: outW,
-          height: outH,
-          quality: 75,
-        ),
-      );
-    } catch (_) {
-      return null;
-    }
+  /// Converts the frame immediately and compresses it in the background, so
+  /// head movements and blinks are not missed while a frame is being encoded.
+  Future<Uint8List?>? _encodeLivenessFrame(CameraImage image) {
+    final frame = uprightLivenessRgb(
+      planes: [
+        for (final plane in image.planes)
+          (
+            bytes: plane.bytes,
+            bytesPerRow: plane.bytesPerRow,
+            bytesPerPixel: plane.bytesPerPixel ?? 1,
+          )
+      ],
+      width: image.width,
+      height: image.height,
+      android: Platform.isAndroid,
+      rotationDegrees: _inputImageRotationDegrees(),
+      mirrored: _mirroredStream,
+    );
+    if (frame == null) return null;
+    return _encodeJpegInBackground(frame.rgb, frame.width, frame.height);
   }
+
+  static Future<Uint8List?> _encodeJpegInBackground(
+          Uint8List rgb, int width, int height) =>
+      Isolate.run<Uint8List?>(() => BaselineJpegEncoder.encodeRgb(rgb,
+              width: width, height: height, quality: 75))
+          .catchError((Object _) => null);
+
+  /// The camera plugin mirrors the iOS front camera stream.
+  bool get _mirroredStream =>
+      Platform.isIOS &&
+      camera?.description.lensDirection == CameraLensDirection.front;
+
+  bool _iosFrameIsPortrait = false;
 
   int _inputImageRotationDegrees() {
     final activeCamera = camera!;
     if (Platform.isIOS) {
+      // The camera plugin already delivers upright portrait frames on iOS.
+      // Rotating the selfie stream again turns the face sideways.
+      if (kind == CaptureKind.selfie && _iosFrameIsPortrait) {
+        return 0;
+      }
       final sensor = activeCamera.description.sensorOrientation;
       return (sensor == 90 || sensor == 180 || sensor == 270) ? sensor : 0;
     }
@@ -1116,6 +1082,7 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
     processingFrame = true;
     final generation = cameraGeneration;
     try {
+      _iosFrameIsPortrait = image.height >= image.width;
       final input = _cameraInputImage(image);
       if (input == null) {
         await _enableManualSelfieCapture(t(
@@ -1207,7 +1174,8 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
           _livenessManualMessage = '';
         }
       }
-      final yaw = face.headEulerAngleY ?? 0;
+      // Positive yaw always means the person turned to their own left.
+      final yaw = (face.headEulerAngleY ?? 0) * (_mirroredStream ? -1 : 1);
       final double? eyesOpen = face.leftEyeOpenProbability != null &&
               face.rightEyeOpenProbability != null
           ? (face.leftEyeOpenProbability! + face.rightEyeOpenProbability!) / 2
@@ -1216,17 +1184,28 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
       final nextLiveness = liveness.advanceFrame(yaw: yaw, eyesOpen: eyesOpen);
 
       final nowMs = DateTime.now().millisecondsSinceEpoch;
-      final shouldSample = activeLivenessChallenge != null &&
-          livenessFrames.length < 24 &&
-          (nowMs - lastLivenessFrameSampleMs >= 200 ||
-              nextLiveness.step != liveness.step ||
-              nextLiveness.complete);
-      if (shouldSample) {
-        lastLivenessFrameSampleMs = nowMs;
-        final encoded = await _encodeLivenessFrame(image);
-        if (encoded != null && mounted && generation == cameraGeneration) {
-          livenessFrames.add(encoded);
+      final completedStep =
+          nextLiveness.step != liveness.step || nextLiveness.complete;
+      final key = completedStep ||
+          (liveness.messageKey == 'blink' &&
+              eyesOpen != null &&
+              eyesOpen < 0.5);
+      // The first recorded frame is the server's straight-ahead reference.
+      final usable = livenessFrames.length > 0 || yaw.abs() < 8;
+      if (activeLivenessChallenge != null &&
+          usable &&
+          (key || nowMs - lastLivenessFrameSampleMs >= 200)) {
+        final encoded = _encodeLivenessFrame(image);
+        if (encoded != null) {
+          lastLivenessFrameSampleMs = nowMs;
+          livenessFrames.add(encoded, key: key);
         }
+      }
+      // The server needs a minimum number of frames; hold the last step briefly.
+      if (nextLiveness.complete &&
+          activeLivenessChallenge != null &&
+          livenessFrames.length < 14) {
+        return;
       }
 
       if (nextLiveness.complete && !liveness.complete) {
@@ -1376,6 +1355,11 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
     if (preview == null || kind == null) return;
     setState(() => busy = true);
     try {
+      final recorded = kind == CaptureKind.selfie
+          ? (await Future.wait(livenessFrames.frames))
+              .whereType<Uint8List>()
+              .toList()
+          : <Uint8List>[];
       await widget.controller.upload(CaptureAsset(
         kind: kind!,
         jpeg: preview!,
@@ -1384,13 +1368,11 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
         livenessChallengeToken: kind == CaptureKind.selfie
             ? activeLivenessChallenge?.challengeToken
             : null,
-        livenessFrames: kind == CaptureKind.selfie && livenessFrames.length >= 12
-            ? List<Uint8List>.from(livenessFrames)
-            : const [],
+        livenessFrames: recorded.length >= 12 ? recorded : const [],
       ));
       preview = null;
       documentFrames = [];
-      livenessFrames = [];
+      livenessFrames.clear();
       activeLivenessChallenge = null;
       if (autoCaptured) {
         captureAccepted = true;

@@ -248,9 +248,11 @@ public class SecureIdentityFlutterPlugin: NSObject, FlutterPlugin {
         "right": Double(right),
         "bottom": Double(bottom),
       ]
-      if let yawRad = obs.yaw?.doubleValue {
-        // Vision yaw is in radians; convert to degrees matching ML Kit convention.
-        entry["headEulerAngleY"] = yawRad * 180.0 / Double.pi
+      // Vision's own yaw is missing or moves in coarse 45-degree jumps with
+      // this request, so measure the turn from the nose and eye landmarks, the
+      // same way the server does. Positive: nose towards the image's right.
+      if let yaw = landmarkYaw(obs, width: frame.uprightWidth, height: frame.uprightHeight) {
+        entry["headEulerAngleY"] = yaw
       }
       if let leftEye = obs.landmarks?.leftEye {
         entry["leftEyeOpenProbability"] = eyeOpenProbability(region: leftEye)
@@ -260,6 +262,20 @@ public class SecureIdentityFlutterPlugin: NSObject, FlutterPlugin {
       }
       return entry
     }
+  }
+
+  private static func landmarkYaw(_ obs: VNFaceObservation, width: CGFloat, height: CGFloat) -> Double? {
+    let size = CGSize(width: width, height: height)
+    guard let landmarks = obs.landmarks,
+          let nose = landmarks.nose?.pointsInImage(imageSize: size),
+          let leftEye = landmarks.leftEye?.pointsInImage(imageSize: size),
+          let rightEye = landmarks.rightEye?.pointsInImage(imageSize: size),
+          !nose.isEmpty else { return nil }
+    let eyeXs = (leftEye + rightEye).map { $0.x }
+    guard let minX = eyeXs.min(), let maxX = eyeXs.max(), maxX - minX > 1 else { return nil }
+    let noseX = nose.map { $0.x }.reduce(0, +) / CGFloat(nose.count)
+    // 0.085 of the eye span is treated as about 15 degrees.
+    return Double((noseX - (minX + maxX) / 2) / (maxX - minX)) * 180.0
   }
 
   /// Estimates eye-open probability in [0, 1] from Apple Vision's eye contour

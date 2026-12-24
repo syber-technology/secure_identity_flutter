@@ -141,6 +141,10 @@ void main() {
     for (var i = 0; i < 3; i++) {
       tracker = tracker.advanceFrame(yaw: 20, eyesOpen: 0.9);
     }
+    expect(tracker.messageKey, 'center');
+    for (var i = 0; i < 2; i++) {
+      tracker = tracker.advanceFrame(yaw: 0, eyesOpen: 0.9);
+    }
     expect(tracker.complete, isTrue);
   });
   test('requestLivenessChallenge and selfie livenessCapture wire format', () async {

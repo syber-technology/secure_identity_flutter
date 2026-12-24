@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.0
+
+- Guided liveness: frames are sent upright and unmirrored, recorded across the
+  whole check, and end with the face looking straight ahead, as the server
+  requires.
+- Head turns and blinks are no longer missed while a frame is being compressed.
+- Blink detection adapts to how open the person's eyes are.
+- iOS: head turns are measured from face landmarks.
+- Shows a clear message when the national number is incomplete.
+
 ## 1.2.0
 
 - Reports the SDK version correctly (earlier releases always reported 1.0.17).

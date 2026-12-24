@@ -619,6 +619,9 @@ String? veyraRejectionDescription(VeyraTheme theme, String? reason) =>
       'camera_document_copy' => theme.t(
           'The camera check detected signs of a screen image or printed copy. Please capture the original physical document.',
           'رصد فحص الكاميرا مؤشرات لصورة معروضة على شاشة أو نسخة مطبوعة. يرجى تصوير الوثيقة الأصلية الفعلية.'),
+      'incomplete_national_number' => theme.t(
+          'The national number is incomplete. Make sure nothing covers your document and capture the whole page again.',
+          'الرقم الوطني غير مكتمل. تأكد من عدم تغطية أي جزء من الوثيقة وأعد تصوير الصفحة كاملة.'),
       _ => null,
     };
 

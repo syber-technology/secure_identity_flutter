@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'passport_capture_engine.dart';
 import 'capture_protection.dart';
@@ -352,11 +353,16 @@ class LivenessTracker {
   final bool complete;
   final List<String> steps;
 
+  /// How open the eyes looked while facing the camera. Blink thresholds are
+  /// relative to it, because eye openness differs between people and phones.
+  final double openEyes;
+
   const LivenessTracker({
     this.step = 0,
     this.stableFrames = 0,
     this.complete = false,
     this.steps = const ['left', 'right', 'blink'],
+    this.openEyes = 0,
   });
 
   List<String> get _sequence {
@@ -369,21 +375,22 @@ class LivenessTracker {
         seq.add(s);
       }
     }
+    // The server requires the face to return to the camera after the last step.
     return seq.length >= 2
-        ? seq
-        : const ['align', 'left', 'right', 'blink', 'open'];
+        ? [...seq, 'center']
+        : const ['align', 'left', 'right', 'blink', 'open', 'center'];
   }
 
   double get progress {
     final seq = _sequence;
     if (complete) return 1.0;
-    final key = step < seq.length ? seq[step] : 'open';
+    final key = step < seq.length ? seq[step] : 'center';
     return (step + (stableFrames / _targetFramesForKey(key)).clamp(0.0, 1.0)) /
         seq.length;
   }
 
   static int _targetFramesForKey(String key) =>
-      key == 'blink' ? 1 : (key == 'open' ? 2 : 3);
+      key == 'blink' ? 1 : (key == 'open' || key == 'center' ? 2 : 3);
 
   LivenessTracker advanceFrame({
     required double yaw,
@@ -393,7 +400,11 @@ class LivenessTracker {
     final seq = _sequence;
     if (step >= seq.length) {
       return LivenessTracker(
-          step: step, stableFrames: 0, complete: true, steps: steps);
+          step: step,
+          stableFrames: 0,
+          complete: true,
+          steps: steps,
+          openEyes: openEyes);
     }
     final key = seq[step];
 
@@ -401,15 +412,23 @@ class LivenessTracker {
     int nextStep = step;
     bool isComplete = false;
 
-    if (key == 'align' && yaw.abs() < 8) {
+    var baseline = openEyes;
+    if (key == 'align' && yaw.abs() < 8 && eyesOpen != null) {
+      if (eyesOpen > baseline) baseline = eyesOpen;
+    }
+    final closedBelow = math.max(0.3, baseline * 0.55);
+    final openAbove =
+        baseline > 0.4 ? math.min(0.7, baseline * 0.85) : 0.7;
+
+    if ((key == 'align' || key == 'center') && yaw.abs() < 8) {
       conditionMet = true;
     } else if (key == 'left' && yaw > 15) {
       conditionMet = true;
     } else if (key == 'right' && yaw < -15) {
       conditionMet = true;
-    } else if (key == 'blink' && eyesOpen != null && eyesOpen < 0.3) {
+    } else if (key == 'blink' && eyesOpen != null && eyesOpen < closedBelow) {
       conditionMet = true;
-    } else if (key == 'open' && eyesOpen != null && eyesOpen > 0.7) {
+    } else if (key == 'open' && eyesOpen != null && eyesOpen > openAbove) {
       conditionMet = true;
     }
 
@@ -429,6 +448,7 @@ class LivenessTracker {
       stableFrames: newStable,
       complete: isComplete,
       steps: steps,
+      openEyes: baseline,
     );
   }
 

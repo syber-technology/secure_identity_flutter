@@ -178,6 +178,10 @@ void main() {
     tracker = tracker.advanceFrame(yaw: 0, eyesOpen: 0.9);
     tracker = tracker.advanceFrame(yaw: 0, eyesOpen: 0.9);
 
+    // Finally, look straight at the camera again.
+    tracker = tracker.advanceFrame(yaw: 0, eyesOpen: 0.9);
+    tracker = tracker.advanceFrame(yaw: 0, eyesOpen: 0.9);
+
     expect(tracker.complete, isTrue);
     expect(tracker.progress, 1.0);
   });

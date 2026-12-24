@@ -1,6 +1,6 @@
 name: secure_identity_flutter
 description: Native Flutter identity verification SDK with direct camera capture, Apple Vision on iOS 13+, Google ML Kit on Android, and secure session uploads.
-version: 1.1.2
+version: 1.2.0
 topics:
   - identity-verification
   - kyc

@@ -196,6 +196,22 @@ class SecureIdentityFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAw
                     result.success(true)
                 }
             }
+            "deviceInfo" -> {
+                val appVersion = try {
+                    applicationContext?.let { it.packageManager.getPackageInfo(it.packageName, 0).versionName }
+                } catch (_: Exception) {
+                    null
+                }
+                result.success(
+                    mapOf(
+                        "make" to android.os.Build.MANUFACTURER,
+                        "model" to android.os.Build.MODEL,
+                        "osName" to "Android",
+                        "osVersion" to android.os.Build.VERSION.RELEASE,
+                        "appVersion" to (appVersion ?: "")
+                    )
+                )
+            }
             "isRecording" -> {
                 result.success(isScreenBeingRecorded())
             }

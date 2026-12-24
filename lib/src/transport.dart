@@ -1,9 +1,10 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
+import 'device_info.dart';
 import 'models.dart';
 
-const secureIdentitySdkVersion = '1.0.17';
+const secureIdentitySdkVersion = '1.2.0';
 
 Uri resolveUploadUri(String baseUrl, String uploadUrl) {
   final uploadUri = Uri.parse(uploadUrl);
@@ -19,6 +20,8 @@ class SecureIdentityTransport {
   final String sessionToken;
   final http.Client client;
   int _eventSequence = 0;
+  String? _device;
+  bool _deviceRead = false;
   SecureIdentityTransport(
       {required this.baseUrl, required this.sessionToken, http.Client? client})
       : client = client ?? http.Client();
@@ -26,6 +29,7 @@ class SecureIdentityTransport {
         'Authorization': 'Bearer $sessionToken',
         'Accept': 'application/json',
         'X-Veyra-SDK-Version': secureIdentitySdkVersion,
+        if (_device != null) 'X-Veyra-Device': _device!,
       };
   Uri _uri(String path) => Uri.parse(
       '${baseUrl.replaceFirst(RegExp(r'/$'), '')}/v1/mobile/sessions/$path');
@@ -46,9 +50,14 @@ class SecureIdentityTransport {
     return body;
   }
 
-  Future<SecureIdentitySession> configuration() async =>
-      SecureIdentitySession.fromJson(
-          await _json(await client.get(_uri('configuration'), headers: _auth)));
+  Future<SecureIdentitySession> configuration() async {
+    if (!_deviceRead) {
+      _device = await readDeviceHeader();
+      _deviceRead = true;
+    }
+    return SecureIdentitySession.fromJson(
+        await _json(await client.get(_uri('configuration'), headers: _auth)));
+  }
 
   /// Records the applicant's explicit consent in the existing session audit.
   /// The trusted integrator still supplies consent when creating the session.

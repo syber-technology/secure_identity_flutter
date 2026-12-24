@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+
+- Reports the SDK version correctly (earlier releases always reported 1.0.17).
+- Sends device make, model, operating system version and host app version, so
+  they can be shown on the verification case.
+
 ## 1.1.2
 
 - "In frame" now turns green from the position of the text inside the on-screen

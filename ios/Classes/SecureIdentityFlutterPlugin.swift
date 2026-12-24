@@ -112,6 +112,19 @@ public class SecureIdentityFlutterPlugin: NSObject, FlutterPlugin {
         self.disableCaptureProtection()
         result(true)
       }
+    case "deviceInfo":
+      var system = utsname()
+      uname(&system)
+      let model = withUnsafeBytes(of: &system.machine) { bytes in
+        String(decoding: bytes.prefix(while: { $0 != 0 }), as: UTF8.self)
+      }
+      result([
+        "make": "Apple",
+        "model": model,
+        "osName": "iOS",
+        "osVersion": UIDevice.current.systemVersion,
+        "appVersion": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+      ])
     case "isRecording":
       DispatchQueue.main.async {
         result(UIScreen.main.isCaptured)

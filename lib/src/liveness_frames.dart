@@ -14,7 +14,7 @@ typedef LivenessPlane = ({Uint8List bytes, int bytesPerRow, int bytesPerPixel});
   required bool android,
   required int rotationDegrees,
   bool mirrored = false,
-  int maxSide = 480,
+  int maxSide = 640,
 }) {
   if (width < 32 || height < 32 || planes.isEmpty) return null;
   final longSide = width > height ? width : height;

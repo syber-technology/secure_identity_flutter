@@ -416,7 +416,9 @@ class LivenessTracker {
     if (key == 'align' && yaw.abs() < 8 && eyesOpen != null) {
       if (eyesOpen > baseline) baseline = eyesOpen;
     }
-    final closedBelow = math.max(0.3, baseline * 0.55);
+    // Eyes must be clearly closed, so the server can see the same blink.
+    final closedBelow =
+        baseline > 0 ? math.min(0.25, baseline * 0.5) : 0.25;
     final openAbove =
         baseline > 0.4 ? math.min(0.7, baseline * 0.85) : 0.7;
 
@@ -426,7 +428,10 @@ class LivenessTracker {
       conditionMet = true;
     } else if (key == 'right' && yaw < -15) {
       conditionMet = true;
-    } else if (key == 'blink' && eyesOpen != null && eyesOpen < closedBelow) {
+    } else if (key == 'blink' &&
+        yaw.abs() < 8 &&
+        eyesOpen != null &&
+        eyesOpen < closedBelow) {
       conditionMet = true;
     } else if (key == 'open' && eyesOpen != null && eyesOpen > openAbove) {
       conditionMet = true;

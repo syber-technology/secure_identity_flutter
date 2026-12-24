@@ -4,7 +4,7 @@ import 'package:http/http.dart' as http;
 import 'device_info.dart';
 import 'models.dart';
 
-const secureIdentitySdkVersion = '1.3.1';
+const secureIdentitySdkVersion = '1.3.2';
 
 Uri resolveUploadUri(String baseUrl, String uploadUrl) {
   final uploadUri = Uri.parse(uploadUrl);

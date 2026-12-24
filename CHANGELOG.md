@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.2
+
+- A blink counts only when the eyes are clearly closed and the face is forward.
+- More pictures are taken while waiting for the blink, at a higher resolution.
+
 ## 1.3.1
 
 - The camera stays visible while a document is being scanned. It was covered

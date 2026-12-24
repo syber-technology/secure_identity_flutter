@@ -71,7 +71,11 @@ void main() {
     }
 
     feed(0, .6);
-    feed(0, .3, 1); // Blink relative to this person's narrower open eyes.
+    feed(0, .4, 1); // Half-closed eyes are not a blink.
+    expect(tracker.messageKey, 'blink');
+    feed(20, .1, 1); // Neither is closing them with the head turned.
+    expect(tracker.messageKey, 'blink');
+    feed(0, .1, 1);
     feed(0, .55, 2);
     feed(20, .6);
     feed(-20, .6);

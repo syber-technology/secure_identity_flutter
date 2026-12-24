@@ -1020,7 +1020,7 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
   static Future<Uint8List?> _encodeJpegInBackground(
           Uint8List rgb, int width, int height) =>
       Isolate.run<Uint8List?>(() => BaselineJpegEncoder.encodeRgb(rgb,
-              width: width, height: height, quality: 75))
+              width: width, height: height, quality: 70))
           .catchError((Object _) => null);
 
   /// The camera plugin mirrors the iOS front camera stream.
@@ -1189,6 +1189,9 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       final completedStep =
           nextLiveness.step != liveness.step || nextLiveness.complete;
+      // Sample more often while waiting for the blink, which is very short.
+      final blinking = liveness.messageKey == 'blink' ||
+          liveness.messageKey == 'open';
       final key = completedStep ||
           (liveness.messageKey == 'blink' &&
               eyesOpen != null &&
@@ -1197,7 +1200,8 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
       final usable = livenessFrames.length > 0 || yaw.abs() < 8;
       if (activeLivenessChallenge != null &&
           usable &&
-          (key || nowMs - lastLivenessFrameSampleMs >= 200)) {
+          (key ||
+              nowMs - lastLivenessFrameSampleMs >= (blinking ? 90 : 200))) {
         final encoded = _encodeLivenessFrame(image);
         if (encoded != null) {
           lastLivenessFrameSampleMs = nowMs;

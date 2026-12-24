@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.2
+
+- "In frame" now turns green from the position of the text inside the on-screen
+  guide, without waiting for the machine-readable lines.
+- Passport code lines are recognized even when the phone drops or misreads `<`
+  filler characters.
+- A "Reading the code lines" hint shows while the page is framed but not yet read.
+
 ## 1.1.1
 
 - Removed the `screen_protector` third-party dependency completely (resolving

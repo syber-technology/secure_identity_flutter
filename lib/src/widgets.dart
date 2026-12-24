@@ -78,23 +78,46 @@ Rect documentFrameForSize(Size size, CaptureKind kind) {
   );
 }
 
-String _mrzLine(String line) => line.replaceAll(RegExp(r'[^A-Z0-9<]'), '');
+String _mrzLine(String line) => line
+    .replaceAll(RegExp(r'[«≪]'), '<<')
+    .replaceAll(RegExp(r'[‹〈]'), '<')
+    .replaceAll(RegExp(r'[^A-Z0-9<]'), '');
 
-/// Passport TD3 MRZ hint: two ~44-character lines, the first starting with `P`.
-/// Used only as an on-device framing cue, never as proof of authenticity.
+/// Passport TD3 MRZ hint. Phone text readers often drop or misread the `<`
+/// filler, so the lines are recognized by their leading structure rather than
+/// their full 44 characters. An on-device cue only, never proof of anything.
 bool hasPassportTd3Mrz(String text) {
   final lines = text
       .toUpperCase()
       .split(RegExp(r'[\r\n]+'))
       .map(_mrzLine)
-      .where((line) => line.length >= 35 && line.contains('<'))
       .toList();
-  if (lines.length < 2) return false;
+  // Line 1: document code P, issuing state, then `<`-separated names.
+  final names = RegExp(r'^P[A-Z<][A-Z<]{3}[A-Z]');
+  // Line 2: birth date, check digit, sex, expiry date (O is often read for 0).
+  final dates = RegExp(r'[0-9O]{6}[0-9O][MFX<][0-9O]{6}');
   return lines.any((line) =>
-          line.length >= 5 &&
-          line[0] == 'P' &&
-          RegExp(r'^[A-Z<]{3}$').hasMatch(line.substring(2, 5))) &&
-      lines.where((line) => RegExp(r'\d').hasMatch(line)).isNotEmpty;
+          line.length >= 20 && line.contains('<') && names.hasMatch(line)) &&
+      lines.any((line) => line.length >= 28 && dates.hasMatch(line));
+}
+
+/// Union of the text blocks centred inside the on-screen guide, or null when
+/// they do not span most of it. Both rectangles use upright image pixels. This
+/// estimates position from text; it does not detect document edges or corners.
+Rect? documentTextInFrame(Iterable<Rect> blocks, Rect frame,
+    {double minWidth = .6, double minHeight = .4}) {
+  final area = frame.inflate(frame.shortestSide * .04);
+  Rect? union;
+  for (final block in blocks) {
+    if (!area.contains(block.center)) continue;
+    union = union == null ? block : union.expandToInclude(block);
+  }
+  if (union == null ||
+      union.width < frame.width * minWidth ||
+      union.height < frame.height * minHeight) {
+    return null;
+  }
+  return union;
 }
 
 /// National ID back TD1 MRZ hint: three ~30-character lines, the first
@@ -412,6 +435,11 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
         _ => t('Show the passport photo page and its MRZ',
             'أظهر صفحة صورة جواز السفر ومنطقة القراءة الآلية'),
       };
+
+  String _documentReadingMessage() => kind == CaptureKind.nationalIdFront
+      ? t('Reading the card… hold still', 'جارٍ قراءة البطاقة… ابقَ ثابتاً')
+      : t('Reading the code lines… hold still',
+          'جارٍ قراءة أسطر الرمز… ابقَ ثابتاً');
 
   /// On-device content cue only. ID fronts have no MRZ requirement.
   bool _documentContentReady(RecognizedTextResult recognized) => switch (kind) {
@@ -750,16 +778,6 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
     );
   }
 
-  Rect? _recognizedBounds(RecognizedTextResult text) {
-    Rect? result;
-    for (final block in text.blocks) {
-      result = result == null
-          ? block.boundingBox
-          : result.expandToInclude(block.boundingBox);
-    }
-    return result;
-  }
-
   List<double> _documentGuide(int width, int height) {
     final viewport = captureViewportSize;
     if (viewport.isEmpty) return const [.07, .30, .86, .40];
@@ -871,29 +889,27 @@ class _SecureIdentityFlowState extends State<SecureIdentityFlow>
       }
       final recognized = await passportRecognizer!.processImage(input);
       if (!mounted || generation != cameraGeneration || capturingPhoto) return;
-      final bounds = _recognizedBounds(recognized);
       final rotation = _inputImageRotationDegrees();
       final rotated = rotation == 90 || rotation == 270;
       final width = rotated ? image.height.toDouble() : image.width.toDouble();
       final height = rotated ? image.width.toDouble() : image.height.toDouble();
-      final framed = bounds != null &&
-          bounds.center.dx / width > .22 &&
-          bounds.center.dx / width < .78 &&
-          bounds.center.dy / height > .18 &&
-          bounds.center.dy / height < .82 &&
-          bounds.width / width > .40 &&
-          bounds.height / height > .15 &&
-          bounds.left >= 0 &&
-          bounds.right <= width;
-      if (!framed || !_documentContentReady(recognized)) {
+      final guide = _documentGuide(width.round(), height.round());
+      final bounds = documentTextInFrame(
+        recognized.blocks.map((block) => block.boundingBox),
+        Rect.fromLTWH(guide[0] * width, guide[1] * height, guide[2] * width,
+            guide[3] * height),
+      );
+      // "In frame" reports position only; reading the code lines is separate.
+      passportContentReady = bounds != null;
+      if (bounds == null || !_documentContentReady(recognized)) {
         stablePassportFrames = 0;
-        passportContentReady = false;
         previousPassportBounds = bounds;
-        passportMessage = _documentContentMessage();
+        passportMessage = bounds == null
+            ? _documentContentMessage()
+            : _documentReadingMessage();
         if (mounted) setState(() {});
         return;
       }
-      passportContentReady = true;
       final documentBounds = bounds;
       final previous = previousPassportBounds;
       final steady = previous != null &&
